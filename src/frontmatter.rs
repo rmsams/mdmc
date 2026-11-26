@@ -36,6 +36,24 @@ impl<'de> Deserialize<'de> for StringList {
     }
 }
 
+/// Accepts `image-max-width` as an integer (pixels) or the string `none`/`0`
+/// (disable), returning the value as a string for later parsing.
+fn de_max_width<'de, D>(d: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Repr {
+        Int(u64),
+        Str(String),
+    }
+    Ok(Some(match Repr::deserialize(d)? {
+        Repr::Int(n) => n.to_string(),
+        Repr::Str(s) => s,
+    }))
+}
+
 /// The frontmatter fields `compile` reads from a draft. Unknown fields
 /// (title, type, status, message-id, …) are ignored.
 #[derive(Debug, Default, Deserialize)]
@@ -74,6 +92,8 @@ pub struct Draft {
     pub lua_filter: Option<String>,
     #[serde(rename = "link-format", default)]
     pub link_format: Option<String>,
+    #[serde(rename = "image-max-width", default, deserialize_with = "de_max_width")]
+    pub image_max_width: Option<String>,
     #[serde(rename = "pandoc-raw", default)]
     pub pandoc_raw: Option<bool>,
     #[serde(default)]
@@ -307,6 +327,17 @@ mod tests {
         let text = "---\ntype: mail-draft\nto: a@b.c\n---\n\n";
         let (draft, _, _) = load(text);
         assert_eq!(draft.unwrap().to.0, vec!["a@b.c"]);
+    }
+
+    #[test]
+    fn load_accepts_image_max_width_int_or_string() {
+        let text = "---\ntype: mail-draft\nimage-max-width: 1600\n---\n\n";
+        let (draft, _, _) = load(text);
+        assert_eq!(draft.unwrap().image_max_width.as_deref(), Some("1600"));
+
+        let text = "---\ntype: mail-draft\nimage-max-width: none\n---\n\n";
+        let (draft, _, _) = load(text);
+        assert_eq!(draft.unwrap().image_max_width.as_deref(), Some("none"));
     }
 
     #[test]

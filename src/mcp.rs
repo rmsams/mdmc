@@ -275,7 +275,15 @@ fn call_tool(name: &str, args: &Value, cfg: &Config) -> Value {
         "reply" => deserialize::<ReplyArgs>(args).and_then(|a| run_reply(a, cfg)),
         "forward" => deserialize::<ForwardArgs>(args).and_then(|a| run_forward(a, cfg)),
         "write" => deserialize::<WriteArgs>(args).and_then(|a| {
-            crate::compile::compile(a.stdout.unwrap_or(false), a.folder, false, &a.draft, cfg)
+            crate::compile::compile(
+                a.stdout.unwrap_or(false),
+                a.folder,
+                false,
+                &a.draft,
+                None,
+                false,
+                cfg,
+            )
         }),
         "decompile" => deserialize::<DecompileArgs>(args).and_then(|a| {
             crate::decompile::decompile(&a.message_id, a.stdout.unwrap_or(false), false, None, cfg)

@@ -163,6 +163,10 @@ pub struct Defaults {
     pub lua_filters: Option<Vec<String>>,
     #[serde(rename = "link-format")]
     pub link_format: Option<String>,
+    #[serde(rename = "image-max-width")]
+    pub image_max_width: Option<String>,
+    #[serde(rename = "image-quality")]
+    pub image_quality: Option<u8>,
 }
 
 #[derive(Debug, Default, Clone, Deserialize, Serialize)]
@@ -263,6 +267,14 @@ impl Config {
                 template: local.defaults.template.or(global.defaults.template),
                 lua_filters: local.defaults.lua_filters.or(global.defaults.lua_filters),
                 link_format: local.defaults.link_format.or(global.defaults.link_format),
+                image_max_width: local
+                    .defaults
+                    .image_max_width
+                    .or(global.defaults.image_max_width),
+                image_quality: local
+                    .defaults
+                    .image_quality
+                    .or(global.defaults.image_quality),
             },
             accounts: merge_map(local.accounts, global.accounts),
             editors: if local.editors.is_empty() {
@@ -362,6 +374,14 @@ impl Config {
 
     pub fn default_link_format(&self) -> Option<&str> {
         self.defaults.link_format.as_deref()
+    }
+
+    pub fn default_image_max_width(&self) -> Option<&str> {
+        self.defaults.image_max_width.as_deref()
+    }
+
+    pub fn default_image_quality(&self) -> Option<u8> {
+        self.defaults.image_quality
     }
 
     /// Resolve a `--folder` target: a `[folders]` registry name or a literal path.

@@ -123,6 +123,42 @@ fn recipient_emails(to: &[String], cc: &[String], bcc: &[String]) -> Vec<String>
         .collect()
 }
 
+/// Resolve image normalisation settings: CLI `--no-scale`/`--image-max-width`,
+/// then draft frontmatter, then `[defaults]`, then a built-in 1600 px default.
+/// `None` disables normalisation (images are sent verbatim).
+fn resolve_scale(
+    cli_max: Option<u32>,
+    no_scale: bool,
+    fm: &frontmatter::Draft,
+    cfg: &Config,
+) -> Result<Option<mml::ScaleSpec>, String> {
+    if no_scale {
+        return Ok(None);
+    }
+    let quality = cfg.default_image_quality().unwrap_or(82);
+    let max = if let Some(n) = cli_max {
+        Some(n)
+    } else if let Some(raw) = fm.image_max_width.as_deref() {
+        parse_max(raw)?
+    } else if let Some(raw) = cfg.default_image_max_width() {
+        parse_max(raw)?
+    } else {
+        Some(1600)
+    };
+    Ok(max.map(|max_width| mml::ScaleSpec { max_width, quality }))
+}
+
+/// Parse an `image-max-width` value: `none`/`0` disables, otherwise a pixel cap.
+fn parse_max(raw: &str) -> Result<Option<u32>, String> {
+    let t = raw.trim();
+    if t.is_empty() || t == "none" || t == "0" {
+        return Ok(None);
+    }
+    t.parse::<u32>()
+        .map(Some)
+        .map_err(|_| format!("invalid image-max-width '{raw}'"))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_message(
     cfg: &Config,
@@ -133,6 +169,7 @@ fn compile_message(
     note_dir: &Path,
     acct: &config::Account,
     forward_attach: Option<(&str, &[u8])>,
+    scale: Option<mml::ScaleSpec>,
 ) -> Result<String, String> {
     let to = &fm.to.0;
     let cc = &fm.cc.0;
@@ -206,6 +243,7 @@ fn compile_message(
         sign_key,
         encrypt,
         forward_attach,
+        scale,
     )?;
 
     let mut message = String::from_utf8_lossy(&compiled).into_owned();
@@ -227,6 +265,8 @@ pub fn compile(
     folder: Option<String>,
     again: bool,
     draft_arg: &str,
+    image_max_width: Option<u32>,
+    no_scale: bool,
     cfg: &Config,
 ) -> Result<String, String> {
     if stdout && folder.is_some() {
@@ -332,6 +372,7 @@ pub fn compile(
     };
 
     let note_dir = arg.parent().unwrap_or_else(|| Path::new("."));
+    let scale = resolve_scale(image_max_width, no_scale, &fm, cfg)?;
     let message = compile_message(
         cfg,
         &fm,
@@ -343,6 +384,7 @@ pub fn compile(
         forward_attach
             .as_ref()
             .map(|(id, raw)| (*id, raw.as_slice())),
+        scale,
     )?;
 
     if stdout {
@@ -511,8 +553,8 @@ mod tests {
         )
         .unwrap();
 
-        assert!(compile(true, None, false, "foo", &cfg).is_err());
-        assert!(compile(true, None, true, "foo", &cfg).is_ok());
+        assert!(compile(true, None, false, "foo", None, false, &cfg).is_err());
+        assert!(compile(true, None, true, "foo", None, false, &cfg).is_ok());
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -547,7 +589,7 @@ mod tests {
         )
         .unwrap();
 
-        let err = compile(true, None, false, "foo", &cfg).unwrap_err();
+        let err = compile(true, None, false, "foo", None, false, &cfg).unwrap_err();
         assert!(err.contains("missing required field(s): subject"));
         assert!(!err.contains("account"));
 
@@ -581,9 +623,51 @@ mod tests {
         )
         .unwrap();
 
-        let err = compile(true, None, false, "foo", &cfg).unwrap_err();
+        let err = compile(true, None, false, "foo", None, false, &cfg).unwrap_err();
         assert!(err.contains("bare filename"));
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn parse_max_handles_none_zero_and_number() {
+        assert_eq!(parse_max("none").unwrap(), None);
+        assert_eq!(parse_max("0").unwrap(), None);
+        assert_eq!(parse_max("1600").unwrap(), Some(1600));
+        assert!(parse_max("abc").is_err());
+    }
+
+    #[test]
+    fn resolve_scale_precedence() {
+        let cfg = Config::default();
+        let fm = frontmatter::Draft::default();
+
+        // --no-scale disables regardless of anything else.
+        assert!(resolve_scale(None, true, &fm, &cfg).unwrap().is_none());
+
+        // CLI override wins.
+        let s = resolve_scale(Some(1200), false, &fm, &cfg)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.max_width, 1200);
+
+        // Built-in default when nothing is set.
+        let s = resolve_scale(None, false, &fm, &cfg).unwrap().unwrap();
+        assert_eq!(s.max_width, 1600);
+
+        // Frontmatter override.
+        let fm = frontmatter::Draft {
+            image_max_width: Some("900".to_string()),
+            ..Default::default()
+        };
+        let s = resolve_scale(None, false, &fm, &cfg).unwrap().unwrap();
+        assert_eq!(s.max_width, 900);
+
+        // Frontmatter "none" disables.
+        let fm = frontmatter::Draft {
+            image_max_width: Some("none".to_string()),
+            ..Default::default()
+        };
+        assert!(resolve_scale(None, false, &fm, &cfg).unwrap().is_none());
     }
 }

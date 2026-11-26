@@ -124,6 +124,12 @@ pub enum Command {
         /// Allow compiling a draft already marked sent
         #[arg(long)]
         again: bool,
+        /// Override the longest-edge pixel cap for image normalisation
+        #[arg(long = "image-max-width")]
+        image_max_width: Option<u32>,
+        /// Skip image normalisation (send images verbatim)
+        #[arg(long = "no-scale")]
+        no_scale: bool,
     },
     /// Sync draft status with the maildirs (forward-only)
     ///

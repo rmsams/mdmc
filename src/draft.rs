@@ -26,7 +26,15 @@ pub fn draft(
     let command = cfg.editor(editor)?;
     crate::util::run_editor_command(&command, &path);
     if compile {
-        return crate::compile::compile(false, None, false, &path.display().to_string(), cfg);
+        return crate::compile::compile(
+            false,
+            None,
+            false,
+            &path.display().to_string(),
+            None,
+            false,
+            cfg,
+        );
     }
     Ok(format!("{}\n", path.display()))
 }

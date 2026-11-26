@@ -104,6 +104,12 @@
         "markdown"
       ]
     },
+    "image-max-width": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
     "pandoc-raw": {
       "type": "boolean"
     },

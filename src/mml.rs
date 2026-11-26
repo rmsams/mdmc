@@ -16,7 +16,9 @@ use mml::compiler::message::MmlCompilerBuilder;
 use crate::config::Config;
 use crate::frontmatter::Draft;
 
-const IMAGE_EXTS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "tiff"];
+const IMAGE_EXTS: [&str; 10] = [
+    "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "tiff", "heic", "heif",
+];
 
 const EMBEDDED_TEMPLATE: &str = include_str!("../assets/pandoc/email.html");
 const EMBEDDED_FILTER: &str = include_str!("../assets/pandoc/email.lua");
@@ -469,10 +471,78 @@ pub struct EncryptSpec<'a> {
     pub encrypt_to: Option<&'a str>,
 }
 
+/// Image normalisation parameters.
+#[derive(Clone, Copy, Debug)]
+pub struct ScaleSpec {
+    /// Longest-edge pixel cap.
+    pub max_width: u32,
+    /// Re-encode quality (lossy formats only).
+    pub quality: u8,
+}
+
+/// Bytes for an image part: the source file verbatim when normalisation is
+/// disabled or the format is skipped (vector/animated), else an oriented,
+/// resized, re-encoded version produced by ImageMagick.
+fn image_bytes(path: &Path, scale: Option<ScaleSpec>) -> Result<Vec<u8>, String> {
+    let Some(scale) = scale else {
+        return std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()));
+    };
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    // Vector (SVG) would rasterise, and animated GIF would flatten or stall;
+    // send both verbatim.
+    if ext == "svg" || ext == "gif" {
+        return std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()));
+    }
+    normalise(path, &ext, scale)
+}
+
+/// Run ImageMagick to orient, resize, strip and (for HEIC) re-encode an image,
+/// returning the transformed bytes. Fails loudly so the operator can recompile
+/// with `--no-scale` rather than silently send an oversized or unrenderable
+/// image.
+fn normalise(path: &Path, ext: &str, scale: ScaleSpec) -> Result<Vec<u8>, String> {
+    // HEIC/HEIF is not renderable in most clients, so convert it to JPEG; every
+    // other handled format is preserved.
+    let fmt = match ext {
+        "heic" | "heif" => "jpeg",
+        other => other,
+    };
+    let resize = format!("{}x{}>", scale.max_width, scale.max_width);
+    let output = Command::new("magick")
+        .arg(path)
+        .arg("-auto-orient")
+        .arg("-resize")
+        .arg(&resize)
+        .arg("-quality")
+        .arg(scale.quality.to_string())
+        .arg("-strip")
+        .arg(format!("{fmt}:-"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("magick failed to start: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "image normalisation failed for {}: {}\n(recompile with --no-scale to skip normalisation)",
+            path.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(output.stdout)
+}
+
 /// Build an inline image MIME part from a file, carrying an explicit
 /// `Content-ID`. The `cid:` reference in the html body resolves against this.
-fn inline_part(cid: &str, path: &Path) -> Result<MimePart<'static>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+fn inline_part(
+    cid: &str,
+    path: &Path,
+    scale: Option<ScaleSpec>,
+) -> Result<MimePart<'static>, String> {
+    let bytes = image_bytes(path, scale)?;
     let ctype = ContentType::new(tree_magic_mini::from_u8(&bytes));
     let mut part = MimePart::new(ctype, bytes).inline();
     part.headers
@@ -480,9 +550,14 @@ fn inline_part(cid: &str, path: &Path) -> Result<MimePart<'static>, String> {
     Ok(part)
 }
 
-/// Build a discrete attachment MIME part from a file.
-fn attachment_part(path: &Path) -> Result<MimePart<'static>, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+/// Build a discrete attachment MIME part from a file. Image attachments are
+/// normalised like inline images; non-image attachments are embedded verbatim.
+fn attachment_part(path: &Path, scale: Option<ScaleSpec>) -> Result<MimePart<'static>, String> {
+    let bytes = if is_image(path) {
+        image_bytes(path, scale)?
+    } else {
+        std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?
+    };
     let ctype = ContentType::new(tree_magic_mini::from_u8(&bytes));
     let name = path
         .file_name()
@@ -503,6 +578,7 @@ pub fn compile_mml(
     signing_key: Option<&str>,
     encrypt: Option<EncryptSpec<'_>>,
     forward_attach: Option<(&str, &[u8])>,
+    scale: Option<ScaleSpec>,
 ) -> Result<Vec<u8>, String> {
     let compiler = MmlCompilerBuilder::new()
         .build(mml_source)
@@ -516,7 +592,7 @@ pub fn compile_mml(
         let body = builder.body.take().ok_or("no body to wrap")?;
         let mut parts = vec![body];
         for (cid, path) in inline {
-            parts.push(inline_part(cid, path)?);
+            parts.push(inline_part(cid, path, scale)?);
         }
         builder.body = Some(MimePart::new(
             ContentType::new("multipart/related"),
@@ -528,7 +604,7 @@ pub fn compile_mml(
         let body = builder.body.take().ok_or("no body to wrap")?;
         let mut parts = vec![body];
         for path in attachments {
-            parts.push(attachment_part(path)?);
+            parts.push(attachment_part(path, scale)?);
         }
         builder.body = Some(MimePart::new(
             ContentType::new("multipart/mixed"),

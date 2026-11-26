@@ -255,13 +255,34 @@ would never email.
    `mime-meta-language` crate (`compiler` feature only), then assemble the rest
    in Rust with `mail-builder`: wrap in `multipart/related` with the inline
    images (explicit `Content-ID` per part), then in `multipart/mixed` with the
-   discrete attachments (content type sniffed from the file bytes).
+   discrete attachments (content type sniffed from the file bytes). Image parts
+   are normalised first (see Image normalisation).
 8. Post-compile: inject `In-Reply-To`/`References` and restore CRLF.
    `In-Reply-To` is the draft's `in-reply-to` field; `References` is the
    draft's full `references` chain, falling back to the single `in-reply-to` id
    when no chain is present.
 9. Deliver: `--stdout` → stdout, `--folder NAME` → `[folders]` maildir, otherwise
    the account's `drafts` maildir (then write `status: pending` back to the draft).
+
+## Image normalisation
+
+`compile` normalises embedded and attached images before they enter the MIME
+body, so oversized or non-web images do not produce oversized or unrenderable
+messages. The operation is a fixed chain — orient (EXIF) → resize (longest-edge
+cap) → convert (non-web → JPEG) → strip metadata — run by shelling out to
+ImageMagick. Raster web formats (JPEG, PNG, WebP, BMP, TIFF) are resized in
+place; HEIC/HEIF is converted to JPEG; vector (SVG) and animated GIF are sent
+verbatim. Non-image attachments are never touched, and source files are never
+modified (the transformed bytes are captured from the subprocess and embedded
+directly).
+
+The cap defaults to `[defaults] image-max-width` (built-in 1600 px), overridable
+per draft (`image-max-width` frontmatter) and per compile (`--image-max-width
+<n>`), and disabled with `--no-scale` (or `image-max-width: none`/`0`), resolving
+CLI → frontmatter → config. `[defaults] image-quality` (built-in 82) controls
+the lossy re-encode. A failed normalisation (ImageMagick missing or a corrupt
+image) fails the compile with an error naming the image and pointing at
+`--no-scale`.
 
 ## Config schema
 
@@ -295,6 +316,8 @@ css = "email"
 template = "email.html"
 lua-filters = ["email"]
 link-format = "wikilink"    # embed syntax: wikilink (![[...]]) or markdown (![](...))
+image-max-width = "1600"    # longest-edge pixel cap for image normalisation ("none"/0 disables)
+image-quality = 82          # lossy re-encode quality
 
 [[editors]]
 name = "emacs"

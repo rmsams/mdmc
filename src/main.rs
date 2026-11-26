@@ -114,7 +114,17 @@ fn run(command: Command, cfg: &config::Config) -> Result<String, String> {
             stdout,
             folder,
             again,
-        } => compile::compile(stdout, folder, again, &draft, cfg),
+            image_max_width,
+            no_scale,
+        } => compile::compile(
+            stdout,
+            folder,
+            again,
+            &draft,
+            image_max_width,
+            no_scale,
+            cfg,
+        ),
         Command::Decompile {
             input,
             stdout,
