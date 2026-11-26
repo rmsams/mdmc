@@ -1,9 +1,14 @@
-# tkb collection over the docs/ directory. Root is docs/, so run e.g.
-#   tkb --root docs validate
-# `spec` is unrestricted (it lives at the root); `adr`, `design-doc`, `evidence`,
-# `howto`, and `reference` are zone-pinned so validate enforces the tier layout.
+# tkb collection over the docs/ directory. Run `tkb validate` from within
+# docs/ — tkb detects the [collection] id in this file and validates this
+# collection (rather than falling back to the registry default).
+# `spec` is unrestricted (it lives at the root); `adr`, `design-doc`,
+# `evidence`, `howto`, and `reference` are zone-pinned so validate enforces
+# the tier layout.
 
 exclude = ["**/_template.md"]
+
+[collection]
+id = "uuid:bbe0d6dc-2ba5-4145-a7da-854c388cfe23"
 
 [zones]
 adr = ["adr"]

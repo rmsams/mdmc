@@ -26,7 +26,7 @@ Direct checks (run inside the devenv shell):
 cargo clippy
 cargo fmt --check
 nix flake check
-tkb --root docs validate
+(cd docs && tkb validate)
 ```
 
 ## Conventions
