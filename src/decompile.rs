@@ -14,7 +14,6 @@ use crate::util;
 /// written to disk, and the `Content-ID` when it is an inline `cid:` part.
 struct Attachment {
     name: String,
-    content_type: String,
     bytes: Vec<u8>,
     content_id: Option<String>,
     disk: String,
@@ -65,10 +64,10 @@ pub fn decompile(
         inline.iter().chain(discrete.iter()).collect()
     };
 
-    let all_attachments: Vec<(String, String)> = inline
+    let all_attachments: Vec<String> = inline
         .iter()
         .chain(discrete.iter())
-        .map(|a| (a.disk.clone(), a.content_type.clone()))
+        .map(|a| a.disk.clone())
         .collect();
 
     let fields = build_fields(&message, Some(&message_id), &all_attachments);
@@ -148,7 +147,15 @@ pub(crate) fn render_body(
     let has_text = message
         .text_body()
         .any(|p| matches!(p.kind(), PartKind::Text));
-    if has_text {
+    let has_html = message
+        .html_body()
+        .any(|p| matches!(p.kind(), PartKind::Html));
+
+    // Prefer the text/plain alternative only when there are no inline `cid:`
+    // images to recover. mdmc's own `format: html` drafts emit a
+    // multipart/alternative whose plain side renders images as bare
+    // `[caption]` markers, so the HTML must be rendered to embed them.
+    if has_text && cid_map.is_empty() {
         return Ok((
             message
                 .body_text(0)
@@ -157,9 +164,6 @@ pub(crate) fn render_body(
             false,
         ));
     }
-    let has_html = message
-        .html_body()
-        .any(|p| matches!(p.kind(), PartKind::Html));
     if has_html {
         let html = message
             .body_html(0)
@@ -313,7 +317,6 @@ fn split_attachments(message: &Message) -> (Vec<Attachment>, Vec<Attachment>) {
         };
         let att = Attachment {
             name,
-            content_type: part_content_type(&part),
             bytes: part.decoded().into_owned(),
             content_id: part.content_id().map(str::to_string),
             disk: String::new(),
@@ -325,17 +328,6 @@ fn split_attachments(message: &Message) -> (Vec<Attachment>, Vec<Attachment>) {
         }
     }
     (inline, discrete)
-}
-
-/// The part's `type/subtype`, defaulting to `application/octet-stream` when it
-/// declares no `Content-Type`.
-fn part_content_type(part: &MessagePart) -> String {
-    part.content_type()
-        .map(|ct| match ct.subtype() {
-            Some(sub) => format!("{}/{}", ct.ctype(), sub),
-            None => ct.ctype().to_string(),
-        })
-        .unwrap_or_else(|| "application/octet-stream".to_string())
 }
 
 /// A display name for a part: its attachment filename, else a name derived from
@@ -388,7 +380,7 @@ fn assign_disk_names(atts: &mut [Attachment], message_id: &str, inline: bool) {
 pub(crate) fn build_fields(
     message: &Message,
     message_id: Option<&str>,
-    attachments: &[(String, String)],
+    attachments: &[String],
 ) -> Vec<(String, Field)> {
     let mut fields: Vec<(String, Field)> = Vec::new();
     let subject = message
@@ -426,16 +418,8 @@ pub(crate) fn build_fields(
         ));
     }
     if !attachments.is_empty() {
-        let objects: Vec<Vec<(String, String)>> = attachments
-            .iter()
-            .map(|(file, content_type)| {
-                vec![
-                    ("file".to_string(), file.clone()),
-                    ("content-type".to_string(), content_type.clone()),
-                ]
-            })
-            .collect();
-        fields.push(("attachments".to_string(), Field::ObjectList(objects)));
+        let links: Vec<String> = attachments.iter().map(|f| format!("[[{f}]]")).collect();
+        fields.push(("attachments".to_string(), Field::List(links)));
     }
     fields
 }
@@ -625,9 +609,7 @@ mod tests {
         assert!(note.contains("message-id: m1@example.com\n"));
         assert!(note.contains("from: Ann <ann@example.com>\n"));
         assert!(note.contains("to:\n  - Bob <bob@example.com>\n"));
-        let expected = format!(
-            "attachments:\n  - file: {hash}-report.pdf\n    content-type: application/pdf\n"
-        );
+        let expected = format!("attachments:\n  - '[[{hash}-report.pdf]]'\n");
         assert!(note.contains(expected.as_str()));
         assert!(note.contains("Hello body."));
         assert!(note.contains("## Attachments"));
@@ -650,9 +632,7 @@ mod tests {
 
         let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
         assert!(!note.contains("## Attachments"));
-        let expected = format!(
-            "attachments:\n  - file: {hash}-report.pdf\n    content-type: application/pdf\n"
-        );
+        let expected = format!("attachments:\n  - '[[{hash}-report.pdf]]'\n");
         assert!(note.contains(expected.as_str()));
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -729,6 +709,67 @@ mod tests {
         let hash = crate::util::hash_message_id("m1@x");
         let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
         assert!(note.contains(&format!("![[cid-{hash}-pic.png]]")));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn decompile_renders_html_when_text_and_inline_images_both_present() {
+        let dir =
+            std::env::temp_dir().join(format!("mdmc-decompile-both-{}", uuid::Uuid::new_v4()));
+        let mail = dir.join("mail");
+        let snapshots = dir.join("snapshots");
+        let assets = dir.join("assets");
+        std::fs::create_dir_all(mail.join("rmsams-gmail.com/cur")).unwrap();
+        std::fs::create_dir_all(&snapshots).unwrap();
+        std::fs::create_dir_all(&assets).unwrap();
+        let cfg = Config {
+            paths: crate::config::Paths {
+                mail: Some(mail.to_string_lossy().into_owned()),
+                snapshots: Some(snapshots.to_string_lossy().into_owned()),
+                snapshot_assets: Some(assets.to_string_lossy().into_owned()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let raw = concat!(
+            "From: Ann <ann@example.com>\r\n",
+            "To: Bob <bob@example.com>\r\n",
+            "Subject: Pic\r\n",
+            "Message-ID: <m1@x>\r\n",
+            "Content-Type: multipart/related; boundary=\"rel\"\r\n",
+            "\r\n",
+            "--rel\r\n",
+            "Content-Type: multipart/alternative; boundary=\"alt\"\r\n",
+            "\r\n",
+            "--alt\r\n",
+            "Content-Type: text/plain\r\n",
+            "\r\n",
+            "see [pic.png]\r\n",
+            "--alt\r\n",
+            "Content-Type: text/html\r\n",
+            "\r\n",
+            "<p>see <img src=\"cid:img1\"></p>\r\n",
+            "--alt--\r\n",
+            "--rel\r\n",
+            "Content-Type: image/png\r\n",
+            "Content-ID: <img1>\r\n",
+            "Content-Disposition: inline; filename=\"pic.png\"\r\n",
+            "Content-Transfer-Encoding: base64\r\n",
+            "\r\n",
+            "iVBORw0KGgo=\r\n",
+            "--rel--\r\n",
+        );
+        std::fs::write(mail.join("rmsams-gmail.com/cur/msg1"), raw).unwrap();
+
+        decompile("m1@x", false, false, Some("wikilink"), &cfg).unwrap();
+
+        let hash = crate::util::hash_message_id("m1@x");
+        let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
+        // The HTML side is rendered (image embedded), not the text/plain marker.
+        assert!(note.contains(&format!("![[cid-{hash}-pic.png]]")));
+        assert!(!note.contains("[pic.png]"));
 
         std::fs::remove_dir_all(&dir).ok();
     }

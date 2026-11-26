@@ -70,16 +70,18 @@ The frontmatter carries the envelope: `title` (the Subject, falling back to
 `(no subject)`), `type` (`mail-snapshot`), `message-id` (the raw id, the key),
 `from`, `date` (RFC 3339), and optional `to`/`cc` (address arrays, rendered
 `Name <addr>`),
-`in-reply-to`, `references`, `attachments` (an array of `{ file, content-type }`
-objects). The body is the converted message; `--link-attachments` additionally
+`in-reply-to`, `references`, `attachments` (an array of `[[name]]` wikilinks).
+The body is the converted message; `--link-attachments` additionally
 appends an `## Attachments` section listing the discrete attachment files.
 
 ### Conversion
 
 `mdmc decompile` parses the raw message with the `mail-parser` crate and renders
 the body to markdown. Text is preferred: a `text/plain` part is used verbatim;
-otherwise the `text/html` part is converted with `pandoc -f html -t gfm`.
-Quoted reply chains stay in the single body; threads are not split.
+the `text/html` part is converted with `pandoc -f html -t gfm`. When a message
+has both alternatives and inline `cid:` images, the HTML is rendered instead so
+the images can be embedded. Quoted reply chains stay in the single body; threads
+are not split.
 
 Inline `cid:` images are rewritten by a generated Lua filter that walks the
 pandoc AST: `mdmc` emits a temporary filter holding the `cid → filename` map,
@@ -96,9 +98,8 @@ Discrete attachments and inline `cid:` images are extracted to
 an additional `cid-` prefix — see Snapshot naming). Inline images are embedded
 in the body (see Conversion) and are not re-listed; discrete attachments appear
 in the `## Attachments` section only under `--link-attachments`. The frontmatter
-`attachments` field always lists every extracted file as `{ file, content-type }`
-— the MIME `Content-Type` is preserved, not just the filename. A tracking-pixel
-filter is deferred.
+`attachments` field always lists every extracted file as a `[[name]]` wikilink.
+A tracking-pixel filter is deferred.
 
 ### Snapshot naming
 
