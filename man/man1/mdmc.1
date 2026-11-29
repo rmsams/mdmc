@@ -43,6 +43,12 @@ List drafts or snapshots to stdout
 mdmc\-pick(1)
 Pick a draft or snapshot (interactive)
 .TP
+mdmc\-search(1)
+Search the maildir for messages (notmuch search)
+.TP
+mdmc\-address(1)
+Look up addresses from the configured scope (notmuch address)
+.TP
 mdmc\-config(1)
 Print the effective (merged, resolved) config as TOML
 .TP
@@ -51,5 +57,8 @@ Print a shipped JSON Schema to stdout
 .TP
 mdmc\-hash(1)
 Print the snapshot\-naming digest of a Message\-ID
+.TP
+mdmc\-mcp(1)
+Serve the MCP stdio protocol (JSON\-RPC over stdin/stdout)
 .SH VERSION
 v0.1.0

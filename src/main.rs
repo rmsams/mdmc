@@ -128,13 +128,15 @@ fn run(command: Command, cfg: &config::Config) -> Result<String, String> {
         Command::Decompile {
             input,
             stdout,
-            link_attachments,
+            snapshots_dir,
+            snapshot_assets_dir,
             link_format,
         } => decompile::decompile(
             &input,
             stdout,
-            link_attachments,
             link_format.map(|l| l.as_str()),
+            snapshots_dir,
+            snapshot_assets_dir,
             cfg,
         ),
         Command::Reconcile => reconcile::reconcile(cfg),

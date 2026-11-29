@@ -286,7 +286,14 @@ fn call_tool(name: &str, args: &Value, cfg: &Config) -> Value {
             )
         }),
         "decompile" => deserialize::<DecompileArgs>(args).and_then(|a| {
-            crate::decompile::decompile(&a.message_id, a.stdout.unwrap_or(false), false, None, cfg)
+            crate::decompile::decompile(
+                &a.message_id,
+                a.stdout.unwrap_or(false),
+                None,
+                None,
+                None,
+                cfg,
+            )
         }),
         "view" => deserialize::<ViewArgs>(args)
             .and_then(|a| crate::view::view(&a.message_id, a.body_only.unwrap_or(false), cfg)),

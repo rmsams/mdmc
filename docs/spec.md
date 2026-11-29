@@ -62,17 +62,18 @@ fallback (see Message-id resolution).
 The snapshot note lives at `[paths] snapshots/<hash>.md`, where `<hash>` is a
 fixed-length digest of the Message-ID (see Snapshot naming). `--stdout` prints
 the note instead of writing it (and suppresses attachment extraction).
-Extraction is idempotent — the note path is computed directly from the
-Message-ID (`<hash> = hash(id)`), so a Message-ID whose snapshot already exists
-is skipped.
+`--snapshots-dir <dir>` and `--snapshot-assets-dir <dir>` override the
+configured `[paths] snapshots` and `[paths] snapshot-assets` locations.
+Extraction is idempotent
+— the note path is computed directly from the Message-ID (`<hash> = hash(id)`),
+so a Message-ID whose snapshot already exists is skipped.
 
 The frontmatter carries the envelope: `title` (the Subject, falling back to
 `(no subject)`), `type` (`mail-snapshot`), `message-id` (the raw id, the key),
 `from`, `date` (RFC 3339), and optional `to`/`cc` (address arrays, rendered
 `Name <addr>`),
 `in-reply-to`, `references`, `attachments` (an array of `[[name]]` wikilinks).
-The body is the converted message; `--link-attachments` additionally
-appends an `## Attachments` section listing the discrete attachment files.
+The body is the converted message.
 
 ### Conversion
 
@@ -96,8 +97,7 @@ real image elements.
 Discrete attachments and inline `cid:` images are extracted to
 `[paths] snapshot-assets/` under a `<hash>`-prefixed name (inline assets carry
 an additional `cid-` prefix — see Snapshot naming). Inline images are embedded
-in the body (see Conversion) and are not re-listed; discrete attachments appear
-in the `## Attachments` section only under `--link-attachments`. The frontmatter
+in the body (see Conversion) and are not re-listed. The frontmatter
 `attachments` field always lists every extracted file as a `[[name]]` wikilink.
 A tracking-pixel filter is deferred.
 
@@ -349,6 +349,7 @@ bare-filename base for draft embeds and attachments, and a bare reference with
 no `source-assets` set is an error at compile time. `paths.mail` is required only for
 Message-ID resolution (`decompile`), `paths.snapshots` only for `decompile`
 without `--stdout`, and `paths.snapshot-assets` only for `decompile` extraction.
+`--snapshots-dir`/`--snapshot-assets-dir` override those two at the CLI.
 `paths.pandoc_data` defaults to `~/.local/share/pandoc`. mdmc does not read
 neomutt config. Bare delivery paths are maildirs; a `maildir:`/`imaps:` URI
 scheme is deferred until a second backend lands.

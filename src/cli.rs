@@ -146,9 +146,12 @@ pub enum Command {
         /// Print the note to stdout instead of writing to [paths] snapshots
         #[arg(long)]
         stdout: bool,
-        /// Append an `## Attachments` section listing extracted files
-        #[arg(long = "link-attachments")]
-        link_attachments: bool,
+        /// Override [paths] snapshots (where the note is written)
+        #[arg(long = "snapshots-dir")]
+        snapshots_dir: Option<PathBuf>,
+        /// Override [paths] snapshot-assets (where attachments are extracted)
+        #[arg(long = "snapshot-assets-dir")]
+        snapshot_assets_dir: Option<PathBuf>,
         /// Emit inline images as wikilinks (![[...]]) or markdown (![](...))
         #[arg(long = "link-format")]
         link_format: Option<LinkFormat>,

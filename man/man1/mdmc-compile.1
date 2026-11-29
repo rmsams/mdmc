@@ -4,7 +4,7 @@
 .SH NAME
 mdmc\-compile \- Compile a draft to a message (RFC 5322)
 .SH SYNOPSIS
-\fBmdmc compile\fR [\fB\-\-config\fR] [\fB\-\-stdout\fR] [\fB\-\-folder\fR] [\fB\-\-again\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDRAFT\fR> 
+\fBmdmc compile\fR [\fB\-\-config\fR] [\fB\-\-stdout\fR] [\fB\-\-folder\fR] [\fB\-\-again\fR] [\fB\-\-image\-max\-width\fR] [\fB\-\-no\-scale\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIDRAFT\fR> 
 .SH DESCRIPTION
 Compile a draft to a message (RFC 5322)
 .SH OPTIONS
@@ -20,6 +20,12 @@ Write to this maildir: a [folders] config name or a literal path
 .TP
 \fB\-\-again\fR
 Allow compiling a draft already marked sent
+.TP
+\fB\-\-image\-max\-width\fR \fI<IMAGE_MAX_WIDTH>\fR
+Override the longest\-edge pixel cap for image normalisation
+.TP
+\fB\-\-no\-scale\fR
+Skip image normalisation (send images verbatim)
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help

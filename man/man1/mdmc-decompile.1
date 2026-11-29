@@ -4,7 +4,7 @@
 .SH NAME
 mdmc\-decompile \- Decompile a message to a markdown snapshot note
 .SH SYNOPSIS
-\fBmdmc decompile\fR [\fB\-\-config\fR] [\fB\-\-stdout\fR] [\fB\-\-link\-attachments\fR] [\fB\-\-link\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIINPUT\fR> 
+\fBmdmc decompile\fR [\fB\-\-config\fR] [\fB\-\-stdout\fR] [\fB\-\-snapshots\-dir\fR] [\fB\-\-snapshot\-assets\-dir\fR] [\fB\-\-link\-format\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIINPUT\fR> 
 .SH DESCRIPTION
 Decompile a message to a markdown snapshot note
 .SH OPTIONS
@@ -15,8 +15,11 @@ Path to config.toml (default ~/.config/mdmc/config.toml)
 \fB\-\-stdout\fR
 Print the note to stdout instead of writing to [paths] snapshots
 .TP
-\fB\-\-link\-attachments\fR
-Append an `## Attachments` section listing extracted files
+\fB\-\-snapshots\-dir\fR \fI<SNAPSHOTS_DIR>\fR
+Override [paths] snapshots (where the note is written)
+.TP
+\fB\-\-snapshot\-assets\-dir\fR \fI<SNAPSHOT_ASSETS_DIR>\fR
+Override [paths] snapshot\-assets (where attachments are extracted)
 .TP
 \fB\-\-link\-format\fR \fI<LINK_FORMAT>\fR
 Emit inline images as wikilinks (![[...]]) or markdown (![](...))

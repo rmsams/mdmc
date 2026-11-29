@@ -154,8 +154,9 @@ mdmc decompile ./raw.eml
 notmuch show --format=raw id:20260101.123456.abc@x1g11 | mdmc decompile -
 ```
 
-`--stdout` prints the note instead of writing it to `paths.snapshots`, and
-`--link-attachments` appends an `## Attachments` section listing the extracted files.
+`--stdout` prints the note instead of writing it to `paths.snapshots`.
+`--snapshots-dir <dir>` and `--snapshot-assets-dir <dir>` override the
+configured `paths.snapshots` and `paths.snapshot-assets` locations.
 
 View a message as markdown on stdout — for reading in a terminal markdown
 renderer — with no attachment extraction and no `cid:` rewriting. By default it

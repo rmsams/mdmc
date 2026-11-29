@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH mdmc-search 1  "search " 
+.SH NAME
+mdmc\-search \- Search the maildir for messages (notmuch search)
+.SH SYNOPSIS
+\fBmdmc search\fR [\fB\-\-config\fR] [\fB\-\-limit\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIQUERY\fR> 
+.SH DESCRIPTION
+Search the maildir for messages (notmuch search)
+.SH OPTIONS
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR
+Path to config.toml (default ~/.config/mdmc/config.toml)
+.TP
+\fB\-\-limit\fR \fI<LIMIT>\fR
+Maximum number of results
+.TP
+\fB\-\-json\fR
+Print a JSON array of { id, date, subject, from } instead of plain ids
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIQUERY\fR>
+notmuch search query

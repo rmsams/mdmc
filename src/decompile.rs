@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use mail_parser::{Message, MessageParser, MessagePart, PartKind};
@@ -21,12 +21,15 @@ struct Attachment {
 
 /// Decompile a raw message to a markdown snapshot note. The input is `-`
 /// (stdin), an existing file path, or a Message-ID resolved by scanning the
-/// maildir tree under `[paths] mail`. Never sends.
+/// maildir tree under `[paths] mail`. `snapshots_dir` and `snapshot_assets_dir`
+/// override the configured `[paths] snapshots` and `[paths] snapshot-assets`
+/// locations. Never sends.
 pub fn decompile(
     input: &str,
     stdout: bool,
-    list_attachments: bool,
     link_format: Option<&str>,
+    snapshots_dir: Option<PathBuf>,
+    snapshot_assets_dir: Option<PathBuf>,
     cfg: &Config,
 ) -> Result<String, String> {
     let wikilinks = link_format
@@ -54,15 +57,7 @@ pub fn decompile(
         })
         .collect();
 
-    let (body, html_rendered) = render_body(&message, &cid_map, wikilinks)?;
-
-    // Inline images embedded in the body are not re-listed; they appear in the
-    // `## Attachments` section only when the text body was rendered instead.
-    let listed: Vec<&Attachment> = if html_rendered {
-        discrete.iter().collect()
-    } else {
-        inline.iter().chain(discrete.iter()).collect()
-    };
+    let body = render_body(&message, &cid_map, wikilinks)?;
 
     let all_attachments: Vec<String> = inline
         .iter()
@@ -71,20 +66,16 @@ pub fn decompile(
         .collect();
 
     let fields = build_fields(&message, Some(&message_id), &all_attachments);
-    let mut body_text = body;
-    if list_attachments && !listed.is_empty() {
-        body_text.push_str("\n## Attachments\n\n");
-        for att in &listed {
-            body_text.push_str(&format!("[{}]({})\n", att.name, att.disk));
-        }
-    }
-    let note = frontmatter::render_note(&fields, body_text.trim_end());
+    let note = frontmatter::render_note(&fields, body.trim_end());
 
     if stdout {
         return Ok(note);
     }
 
-    let snapshots_dir = cfg.paths_snapshots()?;
+    let snapshots_dir = match snapshots_dir {
+        Some(dir) => crate::config::expand_home(&dir.to_string_lossy()),
+        None => cfg.paths_snapshots()?,
+    };
     std::fs::create_dir_all(&snapshots_dir)
         .map_err(|e| format!("cannot create {}: {e}", snapshots_dir.display()))?;
     let path = snapshots_dir.join(format!("{}.md", util::hash_message_id(&message_id)));
@@ -92,7 +83,10 @@ pub fn decompile(
         return Ok(format!("skipped: {} (already exists)\n", path.display()));
     }
 
-    let snapshot_assets = cfg.paths_snapshot_assets()?;
+    let snapshot_assets = match snapshot_assets_dir {
+        Some(dir) => crate::config::expand_home(&dir.to_string_lossy()),
+        None => cfg.paths_snapshot_assets()?,
+    };
     std::fs::create_dir_all(&snapshot_assets)
         .map_err(|e| format!("cannot create {}: {e}", snapshot_assets.display()))?;
     for att in inline.iter().chain(discrete.iter()) {
@@ -136,14 +130,12 @@ pub(crate) fn parse_message(raw: Vec<u8>) -> Result<Message<'static>, String> {
 }
 
 /// Render the message body to markdown: a `text/plain` part verbatim, else a
-/// `text/html` part converted with pandoc. Returns the rendered body and
-/// whether the HTML path was taken (so inline `cid:` images are known to be
-/// embedded).
+/// `text/html` part converted with pandoc.
 pub(crate) fn render_body(
     message: &Message,
     cid_map: &[(String, String)],
     wikilinks: bool,
-) -> Result<(String, bool), String> {
+) -> Result<String, String> {
     let has_text = message
         .text_body()
         .any(|p| matches!(p.kind(), PartKind::Text));
@@ -156,28 +148,22 @@ pub(crate) fn render_body(
     // multipart/alternative whose plain side renders images as bare
     // `[caption]` markers, so the HTML must be rendered to embed them.
     if has_text && cid_map.is_empty() {
-        return Ok((
-            message
-                .body_text(0)
-                .map(|c| c.into_owned())
-                .unwrap_or_default(),
-            false,
-        ));
+        return Ok(message
+            .body_text(0)
+            .map(|c| c.into_owned())
+            .unwrap_or_default());
     }
     if has_html {
         let html = message
             .body_html(0)
             .map(|c| c.into_owned())
             .unwrap_or_default();
-        return Ok((html_to_gfm(&html, cid_map, wikilinks)?, true));
+        return html_to_gfm(&html, cid_map, wikilinks);
     }
-    Ok((
-        message
-            .body_text(0)
-            .map(|c| c.into_owned())
-            .unwrap_or_default(),
-        false,
-    ))
+    Ok(message
+        .body_text(0)
+        .map(|c| c.into_owned())
+        .unwrap_or_default())
 }
 
 /// Always-on filter fragment: flatten layout tables into their cell contents
@@ -601,7 +587,7 @@ mod tests {
         write_sample(&cfg);
         let hash = crate::util::hash_message_id("m1@example.com");
 
-        decompile("m1@example.com", false, true, None, &cfg).unwrap();
+        decompile("m1@example.com", false, None, None, None, &cfg).unwrap();
 
         let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
         assert!(note.contains("title: Report\n"));
@@ -612,8 +598,7 @@ mod tests {
         let expected = format!("attachments:\n  - '[[{hash}-report.pdf]]'\n");
         assert!(note.contains(expected.as_str()));
         assert!(note.contains("Hello body."));
-        assert!(note.contains("## Attachments"));
-        assert!(note.contains(format!("[report.pdf]({hash}-report.pdf)").as_str()));
+        assert!(!note.contains("## Attachments"));
 
         assert_eq!(
             std::fs::read(attachments.join(format!("{hash}-report.pdf"))).unwrap(),
@@ -623,31 +608,16 @@ mod tests {
     }
 
     #[test]
-    fn decompile_omits_attachments_section_by_default() {
-        let (dir, cfg, snapshots, _) = setup();
-        write_sample(&cfg);
-        let hash = crate::util::hash_message_id("m1@example.com");
-
-        decompile("m1@example.com", false, false, None, &cfg).unwrap();
-
-        let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
-        assert!(!note.contains("## Attachments"));
-        let expected = format!("attachments:\n  - '[[{hash}-report.pdf]]'\n");
-        assert!(note.contains(expected.as_str()));
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
     fn decompile_is_idempotent() {
         let (dir, cfg, snapshots, _) = setup();
         write_sample(&cfg);
         let hash = crate::util::hash_message_id("m1@example.com");
 
-        decompile("m1@example.com", false, false, None, &cfg).unwrap();
+        decompile("m1@example.com", false, None, None, None, &cfg).unwrap();
         let note_path = snapshots.join(format!("{hash}.md"));
         std::fs::write(&note_path, "sentinel").unwrap();
 
-        decompile("m1@example.com", false, false, None, &cfg).unwrap();
+        decompile("m1@example.com", false, None, None, None, &cfg).unwrap();
         assert_eq!(std::fs::read_to_string(&note_path).unwrap(), "sentinel");
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -658,8 +628,38 @@ mod tests {
         write_sample(&cfg);
         let hash = crate::util::hash_message_id("m1@example.com");
 
-        decompile("m1@example.com", true, false, None, &cfg).unwrap();
+        decompile("m1@example.com", true, None, None, None, &cfg).unwrap();
         assert!(!snapshots.join(format!("{hash}.md")).exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn decompile_overrides_paths() {
+        let (dir, cfg, snapshots, attachments) = setup();
+        write_sample(&cfg);
+        let hash = crate::util::hash_message_id("m1@example.com");
+
+        let over_snaps = dir.join("over-snapshots");
+        let over_assets = dir.join("over-assets");
+
+        decompile(
+            "m1@example.com",
+            false,
+            None,
+            Some(over_snaps.clone()),
+            Some(over_assets.clone()),
+            &cfg,
+        )
+        .unwrap();
+
+        assert!(over_snaps.join(format!("{hash}.md")).exists());
+        assert_eq!(
+            std::fs::read(over_assets.join(format!("{hash}-report.pdf"))).unwrap(),
+            b"%PDF-1.4\n"
+        );
+        assert!(!snapshots.join(format!("{hash}.md")).exists());
+        assert!(!attachments.join(format!("{hash}-report.pdf")).exists());
+
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -704,7 +704,7 @@ mod tests {
         );
         std::fs::write(mail.join("rmsams-gmail.com/cur/msg1"), raw).unwrap();
 
-        decompile("m1@x", false, false, Some("wikilink"), &cfg).unwrap();
+        decompile("m1@x", false, Some("wikilink"), None, None, &cfg).unwrap();
 
         let hash = crate::util::hash_message_id("m1@x");
         let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
@@ -763,7 +763,7 @@ mod tests {
         );
         std::fs::write(mail.join("rmsams-gmail.com/cur/msg1"), raw).unwrap();
 
-        decompile("m1@x", false, false, Some("wikilink"), &cfg).unwrap();
+        decompile("m1@x", false, Some("wikilink"), None, None, &cfg).unwrap();
 
         let hash = crate::util::hash_message_id("m1@x");
         let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
@@ -782,7 +782,7 @@ mod tests {
         std::fs::write(&draft, "---\ntitle: x\ntype: mail-draft\n---\n\nbody\n").unwrap();
 
         let cfg = Config::default();
-        let err = decompile(draft.to_str().unwrap(), true, false, None, &cfg).unwrap_err();
+        let err = decompile(draft.to_str().unwrap(), true, None, None, None, &cfg).unwrap_err();
         assert!(err.contains("not a valid RFC 5322 message"));
 
         std::fs::remove_dir_all(&dir).ok();

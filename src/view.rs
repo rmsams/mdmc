@@ -14,7 +14,7 @@ fn render(input: &str, body_only: bool, cfg: &Config) -> Result<String, String> 
     let raw = crate::decompile::resolve_input(input, cfg)?;
     let message = crate::decompile::parse_message(raw)?;
 
-    let (body, _) = crate::decompile::render_body(&message, &[], false)?;
+    let body = crate::decompile::render_body(&message, &[], false)?;
 
     if body_only {
         Ok(markdown_body(&message, &body))

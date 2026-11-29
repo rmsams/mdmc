@@ -1,0 +1,16 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH mdmc-mcp 1  "mcp " 
+.SH NAME
+mdmc\-mcp \- Serve the MCP stdio protocol (JSON\-RPC over stdin/stdout)
+.SH SYNOPSIS
+\fBmdmc mcp\fR [\fB\-\-config\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Serve the MCP stdio protocol (JSON\-RPC over stdin/stdout)
+.SH OPTIONS
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR
+Path to config.toml (default ~/.config/mdmc/config.toml)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

@@ -1,0 +1,22 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH mdmc-address 1  "address " 
+.SH NAME
+mdmc\-address \- Look up addresses from the configured scope (notmuch address)
+.SH SYNOPSIS
+\fBmdmc address\fR [\fB\-\-config\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIQUERY\fR] 
+.SH DESCRIPTION
+Look up addresses from the configured scope (notmuch address)
+.SH OPTIONS
+.TP
+\fB\-\-config\fR \fI<CONFIG>\fR
+Path to config.toml (default ~/.config/mdmc/config.toml)
+.TP
+\fB\-\-json\fR
+Print a JSON array of { name, address } instead of plain addresses
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fIQUERY\fR]
+Name or partial address to look up; omit to list all in scope
