@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use mail_parser::{Message, MessageParser, MessagePart, PartKind};
+use serde::Serialize;
 
 use crate::addr::{addresses, format_mailbox};
 use crate::config::Config;
@@ -14,6 +15,7 @@ use crate::util;
 /// written to disk, and the `Content-ID` when it is an inline `cid:` part.
 struct Attachment {
     name: String,
+    content_type: String,
     bytes: Vec<u8>,
     content_id: Option<String>,
     disk: String,
@@ -301,8 +303,16 @@ fn split_attachments(message: &Message) -> (Vec<Attachment>, Vec<Attachment>) {
         let Some(name) = attachment_name(&part) else {
             continue;
         };
+        let content_type = part
+            .content_type()
+            .map(|ct| match ct.subtype() {
+                Some(sub) => format!("{}/{}", ct.ctype(), sub),
+                None => ct.ctype().to_string(),
+            })
+            .unwrap_or_default();
         let att = Attachment {
             name,
+            content_type,
             bytes: part.decoded().into_owned(),
             content_id: part.content_id().map(str::to_string),
             disk: String::new(),
@@ -420,6 +430,123 @@ fn sanitize_name(name: &str) -> String {
             c => c,
         })
         .collect()
+}
+
+/// A parsed attachment as reported by `parse`.
+#[derive(Serialize)]
+struct ParsedAttachment {
+    name: String,
+    content_type: String,
+    filename: String,
+}
+
+/// The `parse` output: a decrypted message's parts as JSON.
+#[derive(Serialize)]
+struct Parsed {
+    subject: String,
+    message_id: String,
+    from: Option<String>,
+    to: Vec<String>,
+    cc: Vec<String>,
+    date: Option<String>,
+    in_reply_to: Option<String>,
+    references: Vec<String>,
+    body: String,
+    attachments: Vec<ParsedAttachment>,
+}
+
+/// Parse a decrypted RFC 5322 message into its parts as JSON — subject,
+/// threading headers, the rendered body, and attachments (name, content type,
+/// on-disk filename). Attachment bytes are written to `attachments_dir` when
+/// given. Input is `-` (stdin), a file path, or a Message-ID. Never sends and
+/// never touches gpg: the caller decrypts and verifies first.
+pub fn parse(
+    input: &str,
+    attachments_dir: Option<PathBuf>,
+    cfg: &Config,
+) -> Result<String, String> {
+    let raw = resolve_input(input, cfg)?;
+    let message = parse_message(raw)?;
+
+    let message_id = message
+        .message_id()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or("message has no Message-ID header")?
+        .to_string();
+
+    let (inline, discrete) = split_attachments(&message);
+
+    let att_dir = attachments_dir.map(|d| crate::config::expand_home(&d.to_string_lossy()));
+    if let Some(dir) = &att_dir {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+
+    let mut seen = HashSet::new();
+    let mut attachments = Vec::new();
+    for att in inline.iter().chain(discrete.iter()) {
+        let base = sanitize_name(&att.name);
+        let mut filename = base.clone();
+        let mut n = 2;
+        while !seen.insert(filename.clone()) {
+            filename = format!("{base}-{n}");
+            n += 1;
+        }
+        if let Some(dir) = &att_dir {
+            std::fs::write(dir.join(&filename), &att.bytes)
+                .map_err(|e| format!("cannot write attachment: {e}"))?;
+        }
+        attachments.push(ParsedAttachment {
+            name: att.name.clone(),
+            content_type: att.content_type.clone(),
+            filename,
+        });
+    }
+
+    let body = render_body(&message, &[], false)?;
+
+    let parsed = Parsed {
+        subject: message
+            .subject()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_string(),
+        message_id,
+        from: message
+            .from()
+            .and_then(|list| list.first())
+            .map(|mailbox| format_mailbox(&mailbox))
+            .filter(|s| !s.is_empty()),
+        to: message
+            .to()
+            .filter(|l| !l.is_empty())
+            .map(|l| addresses(&l))
+            .unwrap_or_default(),
+        cc: message
+            .cc()
+            .filter(|l| !l.is_empty())
+            .map(|l| addresses(&l))
+            .unwrap_or_default(),
+        date: message.date().map(|d| d.to_rfc3339()),
+        in_reply_to: message
+            .in_reply_to()
+            .and_then(|list| list.first())
+            .map(|v| v.to_string()),
+        references: message
+            .references()
+            .filter(|l| !l.is_empty())
+            .map(|l| l.iter().map(str::to_string).collect())
+            .unwrap_or_default(),
+        body: body.trim_end().to_string(),
+        attachments,
+    };
+
+    Ok(format!(
+        "{}\n",
+        serde_json::to_string(&parsed).map_err(|e| format!("json: {e}"))?
+    ))
 }
 
 #[cfg(test)]
@@ -579,6 +706,49 @@ mod tests {
             .join("rmsams-gmail.com")
             .join("cur");
         std::fs::write(cur.join("msg1"), SAMPLE).unwrap();
+    }
+
+    #[test]
+    fn parse_emits_json_and_writes_attachments() {
+        let dir = std::env::temp_dir().join(format!("mdmc-parse-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let msg = dir.join("m1.eml");
+        std::fs::write(&msg, SAMPLE).unwrap();
+        let att_dir = dir.join("att");
+
+        let out = parse(
+            msg.to_str().unwrap(),
+            Some(att_dir.clone()),
+            &Config::default(),
+        )
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["subject"], "Report");
+        assert_eq!(v["message_id"], "m1@example.com");
+        assert_eq!(v["from"], "Ann <ann@example.com>");
+        assert_eq!(v["to"], serde_json::json!(["Bob <bob@example.com>"]));
+        assert!(v["body"].as_str().unwrap().contains("Hello body."));
+        assert_eq!(v["attachments"][0]["name"], "report.pdf");
+        assert_eq!(v["attachments"][0]["content_type"], "application/pdf");
+        assert_eq!(v["attachments"][0]["filename"], "report.pdf");
+        assert_eq!(
+            std::fs::read(att_dir.join("report.pdf")).unwrap(),
+            b"%PDF-1.4\n"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn parse_without_dir_reports_names_only() {
+        let dir = std::env::temp_dir().join(format!("mdmc-parse-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let msg = dir.join("m1.eml");
+        std::fs::write(&msg, SAMPLE).unwrap();
+
+        let out = parse(msg.to_str().unwrap(), None, &Config::default()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["attachments"][0]["filename"], "report.pdf");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

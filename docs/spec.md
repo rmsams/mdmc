@@ -38,9 +38,13 @@ interactive picker over the same domains and prints the chosen value(s).
 `mdmc view` prints a message as markdown to stdout with no attachment
 extraction and no `cid:` rewriting: by default a full snapshot note (frontmatter
 + body), or, with `--body-only`, just a subject/meta header + body — a
-terminal-reader mode. `mdmc config` prints the effective (merged, resolved)
+terminal-reader mode. `mdmc parse <input> [--attachments-dir <dir>]` decomposes
+a decrypted message into its parts as JSON — subject, threading headers, the
+rendered body, and attachments (name, content type, on-disk filename) — writing
+attachment bytes to `--attachments-dir` when given (see Parse). It never sends
+and never touches gpg. `mdmc config` prints the effective (merged, resolved)
 config as TOML. `mdmc schema <type>` prints a shipped JSON Schema to stdout
-(`mail-draft` or `mail-snapshot`). `mdmc hash <id>` prints the snapshot-naming
+(`mail-draft`, `mail-snapshot`, or `parse`). `mdmc hash <id>` prints the snapshot-naming
 digest of a Message-ID. `mdmc search <query>` searches messages via notmuch and
 prints their Message-IDs (with `--json`, a `{ id, date, subject, from }` array);
 `mdmc address [query]` looks up addresses from the configured scope (see
@@ -130,6 +134,39 @@ Filename rules (snapshot domain only — drafts keep title slugs):
 NUL` and control/whitespace → `_`), falling back to `<content-id>.<subtype>`
 when no filename is present. Within one message, a duplicate `<name>` after
 sanitisation disambiguates with a `-2`, `-3`, … suffix.
+
+## Parse
+
+`mdmc parse <input> [--attachments-dir <dir>]` is the machine-facing read side:
+it decomposes a decrypted RFC 5322 message into its parts as JSON, for a caller
+that owns gpg itself (see Crypto (OpenPGP)). It never sends and never touches
+gpg — the caller decrypts and verifies first, then pipes the result in.
+
+The `<input>` is disambiguated by the same shape rule as `decompile`: `-` reads
+stdin, a file path reads that file, anything else is a Message-ID resolved via
+notmuch (see Message-id resolution).
+
+The output is a single JSON object on stdout:
+
+```json
+{"subject":"…","message_id":"…","from":"…","to":[…],"cc":[…],"date":"…",
+ "in_reply_to":"…","references":[…],"body":"…",
+ "attachments":[{"name":"…","content_type":"…","filename":"…"}]}
+```
+
+`body` is the same markdown conversion as `decompile` (`text/plain` verbatim,
+else `text/html` via pandoc) but with no `cid:` rewriting — an empty cid map, as
+`view` uses. `attachments` lists every inline and discrete attachment with its
+display `name`, MIME `content_type` (type/subtype), and `filename` — the decoded
+name sanitised to a single path component and deduplicated within the message,
+but with no `<hash>-` prefix (the caller supplies a per-message scratch dir, so
+cross-message collisions are not a concern). When `--attachments-dir <dir>` is
+given, each attachment's bytes are written to `<dir>/<filename>` and the
+directory is created if absent; without it, names and content types are reported
+and no bytes are written.
+
+The output contract ships at `schema/parse.schema.json` and is exported via
+`mdmc schema parse`.
 
 ## Status lifecycle
 
@@ -424,15 +461,18 @@ The read side's `mail-snapshot` schema ships at
 construction, so it does not validate; the schema is for external validation
 (e.g. `kb-validate`).
 
-Both schemas are embedded and exported via `mdmc schema <mail-draft|mail-snapshot>`,
-so external tooling can consume the contract without reading the source tree.
+The `parse` output contract ships at `schema/parse.schema.json` (see Parse).
+
+All three schemas are embedded and exported via
+`mdmc schema <mail-draft|mail-snapshot|parse>`, so external tooling can consume
+the contract without reading the source tree.
 
 ## Module map
 
 - `addr.rs` — mailbox/address-list formatting helpers.
 - `config.rs` — config.toml loading, `~` expansion, `[accounts]`/`[folders]`/`[lookup]` resolution.
 - `compile.rs` — the `compile` subcommand (compile + maildir delivery).
-- `decompile.rs` — the `decompile` subcommand (raw message → markdown snapshot).
+- `decompile.rs` — the `decompile` subcommand (raw message → markdown snapshot) and the `parse` subcommand (raw message → parts JSON).
 - `draft.rs` — the `draft` subcommand (open a draft in `$EDITOR`, importing it from a drafts maildir when absent).
 - `frontmatter.rs` — `---`-delimited YAML → `Draft`; schema validation; ordered YAML rendering; `set_fields` in-place rewrite.
 - `list.rs` — the `list`/`pick drafts` and `list`/`pick snapshots` note selectors, plus the shared picker/output helpers.

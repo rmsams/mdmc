@@ -3,6 +3,7 @@ use serde::Deserialize;
 
 static MAIL_DRAFT_SCHEMA: &str = include_str!("../schema/mail-draft.schema.json");
 static MAIL_SNAPSHOT_SCHEMA: &str = include_str!("../schema/mail-snapshot.schema.json");
+static PARSE_SCHEMA: &str = include_str!("../schema/parse.schema.json");
 
 /// The `mail-draft` JSON Schema (the draft frontmatter contract).
 pub fn mail_draft_schema() -> &'static str {
@@ -12,6 +13,11 @@ pub fn mail_draft_schema() -> &'static str {
 /// The `mail-snapshot` JSON Schema (the decompiled snapshot contract).
 pub fn mail_snapshot_schema() -> &'static str {
     MAIL_SNAPSHOT_SCHEMA
+}
+
+/// The `parse` JSON Schema (the parts contract).
+pub fn parse_schema() -> &'static str {
+    PARSE_SCHEMA
 }
 
 /// A YAML field that may be a single string or a list of strings.

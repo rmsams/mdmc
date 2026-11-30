@@ -156,6 +156,14 @@ pub enum Command {
         #[arg(long = "link-format")]
         link_format: Option<LinkFormat>,
     },
+    /// Parse a decrypted message into its parts as JSON.
+    Parse {
+        /// Message-ID, a raw message file path, or `-` for stdin
+        input: String,
+        /// Directory to write attachment bytes into; names are reported in the JSON
+        #[arg(long = "attachments-dir")]
+        attachments_dir: Option<PathBuf>,
+    },
     /// Print a message as markdown to stdout (no attachment extraction).
     View {
         /// Message-ID, a raw message file path, or `-` for stdin
@@ -216,6 +224,8 @@ pub enum SchemaType {
     MailDraft,
     /// mail-snapshot (the decompiled snapshot contract)
     MailSnapshot,
+    /// parse (the parts JSON contract)
+    Parse,
 }
 
 #[derive(Subcommand)]

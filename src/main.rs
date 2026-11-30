@@ -139,6 +139,10 @@ fn run(command: Command, cfg: &config::Config) -> Result<String, String> {
             snapshot_assets_dir,
             cfg,
         ),
+        Command::Parse {
+            input,
+            attachments_dir,
+        } => decompile::parse(&input, attachments_dir, cfg),
         Command::Reconcile => reconcile::reconcile(cfg),
         Command::Config => cfg.to_toml().map(|s| format!("{s}\n")),
         Command::View { input, body_only } => view::view(&input, body_only, cfg),
@@ -174,6 +178,7 @@ fn run(command: Command, cfg: &config::Config) -> Result<String, String> {
             let s = match schema {
                 SchemaType::MailDraft => frontmatter::mail_draft_schema(),
                 SchemaType::MailSnapshot => frontmatter::mail_snapshot_schema(),
+                SchemaType::Parse => frontmatter::parse_schema(),
             };
             Ok(format!("{s}\n"))
         }
