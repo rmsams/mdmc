@@ -326,8 +326,9 @@ fn split_attachments(message: &Message) -> (Vec<Attachment>, Vec<Attachment>) {
     (inline, discrete)
 }
 
-/// A display name for a part: its attachment filename, else a name derived from
-/// the `Content-ID` plus the content-type subtype.
+/// A display name for a part: its attachment filename, else a name synthesized
+/// from a filename-less `message/rfc822` forward, else a name derived from the
+/// `Content-ID` plus the content-type subtype.
 fn attachment_name(part: &MessagePart) -> Option<String> {
     if let Some(name) = part
         .attachment_name()
@@ -336,6 +337,9 @@ fn attachment_name(part: &MessagePart) -> Option<String> {
     {
         return Some(name.to_string());
     }
+    if let Some(name) = forwarded_message_name(part) {
+        return Some(name);
+    }
     let cid = part.content_id()?;
     let ext = part
         .content_type()
@@ -343,6 +347,28 @@ fn attachment_name(part: &MessagePart) -> Option<String> {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "img".to_string());
     Some(format!("{cid}.{ext}"))
+}
+
+/// A name for a filename-less `message/rfc822` (or `message/global`) forward,
+/// taken from the nested message's `Message-ID`, falling back to its `Subject`.
+/// Mail clients emit a forwarded email as a filename-less `message/rfc822` part;
+/// without a synthesized name it would be dropped, so name it to keep the
+/// forward readable as an attachment.
+fn forwarded_message_name(part: &MessagePart) -> Option<String> {
+    if !(part.is_content_type("message", "rfc822") || part.is_content_type("message", "global")) {
+        return None;
+    }
+    let stem = part
+        .nested()
+        .and_then(|inner| {
+            inner
+                .message_id()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| inner.subject().map(str::trim).filter(|s| !s.is_empty()))
+        })
+        .unwrap_or("forward");
+    Some(format!("{stem}.eml"))
 }
 
 /// The on-disk filename of an extracted file: `<hash>-<name>` for a discrete
@@ -638,6 +664,39 @@ mod tests {
         assert!(discrete.is_empty());
         assert_eq!(inline[0].content_id.as_deref(), Some("img1"));
         assert_eq!(inline[0].name, "pic.png");
+    }
+
+    #[test]
+    fn split_attachments_surfaces_filename_less_forward() {
+        let raw = concat!(
+            "From: Ann <ann@example.com>\r\n",
+            "Message-ID: <outer@x>\r\n",
+            "Content-Type: multipart/mixed; boundary=\"b\"\r\n",
+            "\r\n",
+            "--b\r\n",
+            "Content-Type: text/plain\r\n",
+            "\r\n",
+            "please read the forwarded message\r\n",
+            "--b\r\n",
+            "Content-Type: message/rfc822\r\n",
+            "Content-Disposition: inline\r\n",
+            "\r\n",
+            "From: Bob <bob@example.com>\r\n",
+            "Subject: the forward\r\n",
+            "Message-ID: <inner@x>\r\n",
+            "\r\n",
+            "hello from inside\r\n",
+            "--b--\r\n",
+        );
+        let message = MessageParser::new().parse(raw).unwrap();
+        let (inline, discrete) = split_attachments(&message);
+        assert!(inline.is_empty());
+        assert_eq!(discrete.len(), 1);
+        assert_eq!(discrete[0].name, "inner@x.eml");
+        assert_eq!(discrete[0].content_type, "message/rfc822");
+        let bytes = String::from_utf8_lossy(&discrete[0].bytes);
+        assert!(bytes.contains("From: Bob <bob@example.com>"));
+        assert!(bytes.contains("hello from inside"));
     }
 
     #[test]

@@ -132,8 +132,12 @@ Filename rules (snapshot domain only — drafts keep title slugs):
 
 `<name>` is the decoded filename sanitised to a single path component (`/ \ :
 NUL` and control/whitespace → `_`), falling back to `<content-id>.<subtype>`
-when no filename is present. Within one message, a duplicate `<name>` after
-sanitisation disambiguates with a `-2`, `-3`, … suffix.
+when no filename is present. A filename-less `message/rfc822` (or
+`message/global`) part — the shape a mail client emits when forwarding an email
+— is named from the nested message's `Message-ID` (falling back to its
+`Subject`, then `forward`) with a `.eml` suffix, so a forwarded message is
+surfaced as an attachment rather than dropped. Within one message, a duplicate
+`<name>` after sanitisation disambiguates with a `-2`, `-3`, … suffix.
 
 ## Parse
 
@@ -160,7 +164,9 @@ else `text/html` via pandoc) but with no `cid:` rewriting — an empty cid map, 
 display `name`, MIME `content_type` (type/subtype), and `filename` — the decoded
 name sanitised to a single path component and deduplicated within the message,
 but with no `<hash>-` prefix (the caller supplies a per-message scratch dir, so
-cross-message collisions are not a concern). When `--attachments-dir <dir>` is
+cross-message collisions are not a concern). A filename-less `message/rfc822`
+forward is named from the nested message's `Message-ID` (see Attachments), so it
+appears here as an attachment rather than being dropped. When `--attachments-dir <dir>` is
 given, each attachment's bytes are written to `<dir>/<filename>` and the
 directory is created if absent; without it, names and content types are reported
 and no bytes are written.
