@@ -177,7 +177,7 @@ fn run(command: Command, cfg: &config::Config) -> Result<String, String> {
         Command::Schema { schema } => {
             let s = match schema {
                 SchemaType::MailDraft => frontmatter::mail_draft_schema(),
-                SchemaType::MailSnapshot => frontmatter::mail_snapshot_schema(),
+                SchemaType::RawMail => frontmatter::raw_mail_schema(),
                 SchemaType::Parse => frontmatter::parse_schema(),
             };
             Ok(format!("{s}\n"))

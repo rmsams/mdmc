@@ -91,7 +91,8 @@ mod tests {
         let out = render("m1@example.com", false, &cfg).unwrap();
         assert!(out.starts_with("---\n"));
         assert!(out.contains("title: Lunch\n"));
-        assert!(out.contains("type: mail-snapshot\n"));
+        assert!(out.contains("type: raw-mail\n"));
+        assert!(out.contains("state: captured\n"));
         assert!(out.contains("message-id: m1@example.com\n"));
         assert!(out.contains("from: Ann <ann@example.com>\n"));
         assert!(out.contains("Hello body."));

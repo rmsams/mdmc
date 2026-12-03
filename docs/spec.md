@@ -44,7 +44,7 @@ rendered body, and attachments (name, content type, on-disk filename) — writin
 attachment bytes to `--attachments-dir` when given (see Parse). It never sends
 and never touches gpg. `mdmc config` prints the effective (merged, resolved)
 config as TOML. `mdmc schema <type>` prints a shipped JSON Schema to stdout
-(`mail-draft`, `mail-snapshot`, or `parse`). `mdmc hash <id>` prints the snapshot-naming
+(`mail-draft`, `raw-mail`, or `parse`). `mdmc hash <id>` prints the snapshot-naming
 digest of a Message-ID. `mdmc search <query>` searches messages via notmuch and
 prints their Message-IDs (with `--json`, a `{ id, date, subject, from }` array);
 `mdmc address [query]` looks up addresses from the configured scope (see
@@ -55,7 +55,7 @@ server), exposing the same operations as tools. None of them ever send.
 ## Decompile
 
 `mdmc decompile <input> [--stdout]` is the read side: it turns a raw RFC 5322
-message into a markdown snapshot note (a `mail-snapshot`). The inverse of
+message into a markdown snapshot note (a `raw-mail`). The inverse of
 `compile`. It never sends.
 
 The `<input>` is disambiguated by shape: `-` reads a raw message from stdin; a
@@ -73,7 +73,7 @@ Extraction is idempotent
 so a Message-ID whose snapshot already exists is skipped.
 
 The frontmatter carries the envelope: `title` (the Subject, falling back to
-`(no subject)`), `type` (`mail-snapshot`), `message-id` (the raw id, the key),
+`(no subject)`), `type` (`raw-mail`), `state` (`captured`), `message-id` (the raw id, the key),
 `from`, `date` (RFC 3339), and optional `to`/`cc` (address arrays, rendered
 `Name <addr>`),
 `in-reply-to`, `references`, `attachments` (an array of `[[name]]` wikilinks).
@@ -332,7 +332,7 @@ image) fails the compile with an error naming the image and pointing at
 ```toml
 [paths]
 source = "~/kb/ops/mail/drafts"      # markdown drafts directory
-snapshots = "~/kb/ops/mail/refs"     # decompiled snapshot notes
+snapshots = "~/kb/raw/mails"          # decompiled snapshot notes (raw sources)
 source-assets = "~/kb/attachments"    # bare-filename base for draft embeds + attachments (optional)
 snapshot-assets = "~/kb/attachments"  # extraction store for snapshots
 pandoc_data = "~/.local/share/pandoc"
@@ -462,15 +462,15 @@ loads before compiling. There is no dependency on `~/kb` or the external
 `kb-validate` tool. The kb-specific `paths` allow-list is not enforced — draft
 location is controlled by `paths.source` in config.
 
-The read side's `mail-snapshot` schema ships at
-`schema/mail-snapshot.schema.json`. `decompile` generates valid frontmatter by
+The read side's `raw-mail` schema ships at
+`schema/raw-mail.schema.json`. `decompile` generates valid frontmatter by
 construction, so it does not validate; the schema is for external validation
 (e.g. `kb-validate`).
 
 The `parse` output contract ships at `schema/parse.schema.json` (see Parse).
 
 All three schemas are embedded and exported via
-`mdmc schema <mail-draft|mail-snapshot|parse>`, so external tooling can consume
+`mdmc schema <mail-draft|raw-mail|parse>`, so external tooling can consume
 the contract without reading the source tree.
 
 ## Module map

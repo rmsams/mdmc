@@ -210,7 +210,7 @@ pub fn pick_snapshots(
     cfg: &Config,
 ) -> Result<String, String> {
     if let Some(field) = field {
-        validate_field(frontmatter::mail_snapshot_schema(), field)?;
+        validate_field(frontmatter::raw_mail_schema(), field)?;
     }
     let dir = cfg.paths_snapshots()?;
     let entries = collect_entries(&dir, true);
@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn validate_field_rejects_unknown() {
         assert!(validate_field(frontmatter::mail_draft_schema(), "message-id").is_ok());
-        assert!(validate_field(frontmatter::mail_snapshot_schema(), "from").is_ok());
+        assert!(validate_field(frontmatter::raw_mail_schema(), "from").is_ok());
         assert!(validate_field(frontmatter::mail_draft_schema(), "nope").is_err());
         assert!(validate_field(frontmatter::mail_draft_schema(), "from").is_err());
     }

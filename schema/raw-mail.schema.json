@@ -4,6 +4,7 @@
   "required": [
     "title",
     "type",
+    "state",
     "message-id"
   ],
   "properties": {
@@ -13,7 +14,15 @@
     },
     "type": {
       "type": "string",
-      "const": "mail-snapshot"
+      "const": "raw-mail"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "blocked",
+        "captured"
+      ]
     },
     "message-id": {
       "type": "string",

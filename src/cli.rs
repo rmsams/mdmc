@@ -222,8 +222,8 @@ pub enum Command {
 pub enum SchemaType {
     /// mail-draft (the draft frontmatter contract)
     MailDraft,
-    /// mail-snapshot (the decompiled snapshot contract)
-    MailSnapshot,
+    /// raw-mail (the decompiled snapshot contract)
+    RawMail,
     /// parse (the parts JSON contract)
     Parse,
 }

@@ -411,7 +411,8 @@ pub(crate) fn build_fields(
         .filter(|s| !s.is_empty())
         .unwrap_or("(no subject)");
     fields.push(("title".to_string(), Field::Str(subject.to_string())));
-    fields.push(("type".to_string(), Field::Str("mail-snapshot".to_string())));
+    fields.push(("type".to_string(), Field::Str("raw-mail".to_string())));
+    fields.push(("state".to_string(), Field::Str("captured".to_string())));
     if let Some(message_id) = message_id {
         fields.push(("message-id".to_string(), Field::Str(message_id.to_string())));
     }
@@ -820,7 +821,8 @@ mod tests {
 
         let note = std::fs::read_to_string(snapshots.join(format!("{hash}.md"))).unwrap();
         assert!(note.contains("title: Report\n"));
-        assert!(note.contains("type: mail-snapshot\n"));
+        assert!(note.contains("type: raw-mail\n"));
+        assert!(note.contains("state: captured\n"));
         assert!(note.contains("message-id: m1@example.com\n"));
         assert!(note.contains("from: Ann <ann@example.com>\n"));
         assert!(note.contains("to:\n  - Bob <bob@example.com>\n"));
